@@ -16,6 +16,10 @@ A model is not an agent, and several agents are not a system. In this 90-minute 
 
 Never paste your key into a code cell, and never share a notebook that has your key in it.
 
+## Prefer your own laptop?
+
+Colab needs nothing installed. If you would rather run locally, follow [LOCAL_SETUP.md](LOCAL_SETUP.md): install uv, make an environment, add your key to `.env`, and open the notebook in Jupyter or VS Code.
+
 ## What you build
 
 ```mermaid
