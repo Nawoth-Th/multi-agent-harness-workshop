@@ -4,9 +4,8 @@ A model is not an agent, and several agents are not a system. In this 90-minute 
 
 | Notebook | Open in Colab |
 |---|---|
-| **Student notebook** (start here) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YOUR_GITHUB_OWNER/multi-agent-harness-workshop/blob/main/notebooks/workshop_student.ipynb) |
-| Solution notebook | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YOUR_GITHUB_OWNER/multi-agent-harness-workshop/blob/main/notebooks/workshop_solution.ipynb) |
-| Slide 3 demo (instructor) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YOUR_GITHUB_OWNER/multi-agent-harness-workshop/blob/main/notebooks/demo_the_problem.ipynb) |
+| **Student notebook** (start here) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/machinelearningzuu/multi-agent-harness-workshop/blob/main/notebooks/workshop_student.ipynb) |
+| Solution notebook | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/machinelearningzuu/multi-agent-harness-workshop/blob/main/notebooks/workshop_solution.ipynb) |
 
 ## Student setup in 5 steps
 
@@ -48,52 +47,4 @@ Solid lines are fixed edges. Dashed lines are choices a node makes at run time w
 
 The trains, fares and bookings are made up for the workshop. They are not a real timetable.
 
-## Repository layout
-
-```
-src/support_desk/      the reference implementation, and the single source of truth
-  state.py             AgentState and DeskState
-  tools.py             mock railway data and the three tools
-  agents.py            the model, the prompts and every node
-  graph.py             the two graphs, plus helpers to draw and watch them
-  workshop.py          friendly error messages and the three checkpoints
-notebooks/             generated from src: student, solution and the slide 3 demo
-scripts/
-  build_notebooks.py   regenerates the notebooks from src
-  smoke_test.py        runs the solution once against live Gemini and counts model calls
-  record_solution.py   saves a live run's outputs into the solution notebook
-tests/                 offline pytest suite with a stub chat model: no key, no network
-```
-
-## For maintainers
-
-The package is the source of truth. Change code in `src/support_desk`, then regenerate the notebooks:
-
-```bash
-python scripts/build_notebooks.py
-```
-
-Run the offline tests (Python 3.11 or newer):
-
-```bash
-pip install -r requirements-dev.txt && pytest
-```
-
-Check against live Gemini, with the key only in your terminal session:
-
-```bash
-read -s GOOGLE_API_KEY && export GOOGLE_API_KEY
-```
-
-```bash
-python scripts/smoke_test.py
-```
-
-```bash
-python scripts/record_solution.py
-```
-
-Before you share the repo, replace `YOUR_GITHUB_OWNER` in this README with the GitHub account that hosts it, and make the repo public so the Colab badges open for students.
-
 Stack: LangGraph 1.2.25, langchain-google-genai 4.5.4, langchain-core 1.8.5 and Gemini 3.8 Flash (`gemini-3.8-flash`). No deployment, no LangSmith and no extra accounts.
-# multi-agent-harness-workshop
