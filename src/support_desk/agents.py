@@ -1,0 +1,177 @@
+"""The model, the prompts and every node in the graph.
+
+Each node is a plain function: it reads the state, makes at most one visible
+model call, and returns either a state update (Part 1) or a Command that also
+says which node runs next (Part 2 and 3).
+"""
+
+import json
+from typing import Literal
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.tools import BaseTool, tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.graph import END
+from langgraph.types import Command, interrupt
+
+from support_desk.state import AgentState, DeskState
+from support_desk.tools import cancel_booking, lookup_booking, search_trains
+
+MODEL_NAME = "gemini-3.8-flash"
+
+# The notebook defines `llm` at the top level and these nodes read it the same
+# way, so every notebook cell is copied from this file unchanged. Set it with
+# `agents.llm = make_llm()` (or a stub in tests) before running a graph.
+llm: BaseChatModel | None = None
+
+
+def make_llm() -> BaseChatModel:
+    """Create the Gemini chat model every agent shares."""
+    # Low thinking keeps each call quick; two retries ride out a brief blip
+    # without leaving a student staring at a frozen cell.
+    return ChatGoogleGenerativeAI(model=MODEL_NAME, thinking_level="low", max_retries=2)
+
+
+# ---------------------------------------------------------------- Part 1
+
+AGENT_PROMPT = (
+    "You are Kochchi Desk, the helpdesk of a Sri Lankan train booking service. "
+    "Use your tools to look up bookings and never invent booking details. "
+    "Answer in two short sentences or fewer."
+)
+AGENT_TOOLS: list[BaseTool] = [lookup_booking]
+
+
+def agent_node(state: AgentState) -> dict:
+    """One model call: the model either answers or asks for a tool."""
+    messages = [SystemMessage(AGENT_PROMPT), *state["messages"]]
+    response = llm.bind_tools(AGENT_TOOLS).invoke(messages)
+    return {"messages": [response]}
+
+
+def execute_tool_calls(message: AIMessage, tools: list[BaseTool]) -> list[ToolMessage]:
+    """Run every tool call in the model's message and wrap each result for the model."""
+    tools_by_name = {t.name: t for t in tools}
+    results = []
+    for call in message.tool_calls:
+        chosen = tools_by_name.get(call["name"])
+        # An unknown tool goes back to the model as an error so it can recover.
+        output = chosen.invoke(call["args"]) if chosen else {"error": f"No tool {call['name']}"}
+        results.append(ToolMessage(json.dumps(output), tool_call_id=call["id"], name=call["name"]))
+    return results
+
+
+def tool_node(state: AgentState) -> dict:
+    """Run the tools the model asked for."""
+    return {"messages": execute_tool_calls(state["messages"][-1], AGENT_TOOLS)}
+
+
+def should_continue(state: AgentState) -> Literal["tools", "__end__"]:
+    """Loop back to the tools while the model keeps asking for them."""
+    return "tools" if state["messages"][-1].tool_calls else END
+
+
+# ---------------------------------------------------------------- Part 2
+
+SUPERVISOR_PROMPT = (
+    "You are the front desk of Kochchi Desk, a Sri Lankan train booking helpdesk. "
+    "Questions about a booking (status, seat, cancellation, refund): call "
+    "transfer_to_bookings_agent. Questions about trains (times, routes, classes, fares): "
+    "call transfer_to_timetable_agent. Answer anything else yourself in one or two "
+    "sentences. Desk facts: luggage limit 30 kg per passenger; the desk is open "
+    "6 AM to 10 PM every day; refunds reach the passenger's card in 5 working days."
+)
+BOOKINGS_PROMPT = (
+    "You are the bookings agent at Kochchi Desk. Use lookup_booking to answer questions "
+    "about a booking. When the passenger asks to cancel, call cancel_booking straight "
+    "away: a human reviews every cancellation before it runs, so do not ask for "
+    "confirmation. Never invent booking details. Answer in two short sentences or fewer."
+)
+TIMETABLE_PROMPT = (
+    "You are the timetable agent at Kochchi Desk. Use search_trains for questions about "
+    "trains, departure times, classes and fares in LKR. Never invent trains. "
+    "Answer in three short lines or fewer."
+)
+
+
+@tool
+def transfer_to_bookings_agent(reason: str) -> str:
+    """Hand the passenger to the bookings agent: booking status, seats, cancellations, refunds."""
+    return "Transferred to bookings_agent."
+
+
+@tool
+def transfer_to_timetable_agent(reason: str) -> str:
+    """Hand the passenger to the timetable agent: train times, routes, classes, fares."""
+    return "Transferred to timetable_agent."
+
+
+HANDOFF_TOOLS: list[BaseTool] = [transfer_to_bookings_agent, transfer_to_timetable_agent]
+HANDOFFS = {
+    "transfer_to_bookings_agent": "bookings_agent",
+    "transfer_to_timetable_agent": "timetable_agent",
+}
+BOOKING_TOOLS: list[BaseTool] = [lookup_booking, cancel_booking]
+TIMETABLE_TOOLS: list[BaseTool] = [search_trains]
+
+
+def supervisor(state: DeskState) -> Command[Literal["bookings_agent", "timetable_agent", "__end__"]]:
+    """Read the request, then hand off to a specialist or answer directly."""
+    messages = [SystemMessage(SUPERVISOR_PROMPT), *state["messages"]]
+    response = llm.bind_tools(HANDOFF_TOOLS).invoke(messages)
+    if not response.tool_calls:
+        return Command(goto=END, update={"messages": [response], "active_agent": "supervisor"})
+    # The model expects a reply to every tool call, handoffs included.
+    receipts = [ToolMessage("Transferred.", tool_call_id=c["id"], name=c["name"])
+                for c in response.tool_calls]
+    destination = HANDOFFS[response.tool_calls[0]["name"]]
+    return Command(goto=destination,
+                   update={"messages": [response, *receipts], "active_agent": destination})
+
+
+def bookings_agent(state: DeskState) -> Command[Literal["bookings_tools", "human_approval", "__end__"]]:
+    """Answer booking questions; send any cancellation to a human first."""
+    messages = [SystemMessage(BOOKINGS_PROMPT), *state["messages"]]
+    response = llm.bind_tools(BOOKING_TOOLS).invoke(messages)
+    if any(call["name"] == "cancel_booking" for call in response.tool_calls):
+        return Command(goto="human_approval", update={"messages": [response]})
+    if not response.tool_calls:
+        return Command(goto=END, update={"messages": [response]})
+    return Command(goto="bookings_tools", update={"messages": [response]})
+
+
+def bookings_tools(state: DeskState) -> dict:
+    """Run the bookings agent's tool calls."""
+    return {"messages": execute_tool_calls(state["messages"][-1], BOOKING_TOOLS)}
+
+
+def timetable_agent(state: DeskState) -> Command[Literal["timetable_tools", "__end__"]]:
+    """Answer timetable and fare questions with search_trains."""
+    messages = [SystemMessage(TIMETABLE_PROMPT), *state["messages"]]
+    response = llm.bind_tools(TIMETABLE_TOOLS).invoke(messages)
+    goto = "timetable_tools" if response.tool_calls else END
+    return Command(goto=goto, update={"messages": [response]})
+
+
+def timetable_tools(state: DeskState) -> dict:
+    """Run the timetable agent's tool calls."""
+    return {"messages": execute_tool_calls(state["messages"][-1], TIMETABLE_TOOLS)}
+
+
+# ---------------------------------------------------------------- Part 3
+
+def human_approval(state: DeskState) -> Command[Literal["bookings_tools", "bookings_agent"]]:
+    """Pause the graph and let a human approve or reject a cancellation."""
+    request = state["messages"][-1]
+    # Everything above interrupt() runs again on resume, so keep it read-only.
+    bookings = [lookup_booking.invoke({"booking_id": c["args"].get("booking_id", "")})
+                for c in request.tool_calls if c["name"] == "cancel_booking"]
+    decision = interrupt({"question": "Approve this cancellation and refund?", "bookings": bookings})
+    if decision == "approve":
+        return Command(goto="bookings_tools")
+    # Anything but an explicit "approve" is a no: the safe default for a refund.
+    rejected = {"error": "A human reviewer rejected this request. Nothing was changed."}
+    replies = [ToolMessage(json.dumps(rejected), tool_call_id=c["id"], name=c["name"])
+               for c in request.tool_calls]
+    return Command(goto="bookings_agent", update={"messages": replies})

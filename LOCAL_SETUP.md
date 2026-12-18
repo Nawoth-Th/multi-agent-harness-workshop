@@ -1,6 +1,6 @@
 # Run the workshop on your own computer
 
-Colab is the easiest way to do the workshop, and you need nothing installed for it. Use this guide only if you would rather run the student notebook on your own laptop. It takes about 10 minutes and works on macOS, Linux and Windows.
+Colab is the easiest way to do the workshop, and you need nothing installed for it. Use this guide only if you would rather run the workshop notebook on your own laptop. It takes about 10 minutes and works on macOS, Linux and Windows.
 
 You will install **uv** (a fast Python installer), make a private Python environment for this workshop, add your Gemini key, and open the notebook in Jupyter or VS Code. You do not need Conda, and you do not need Python installed first: uv downloads the right Python for you.
 
@@ -111,7 +111,7 @@ GOOGLE_API_KEY=your-key-here
 With the environment still active, start Jupyter with your key loaded:
 
 ```bash
-uv run --env-file .env jupyter lab notebooks/workshop_student.ipynb
+uv run --env-file .env jupyter lab notebooks/kochchi_desk_workshop.ipynb
 ```
 
 Your browser opens the notebook. At the top right, check the kernel says **Kochchi Desk (.venv)**. If it does not, click it and choose that kernel.
@@ -120,7 +120,7 @@ Your browser opens the notebook. At the top right, check the kernel says **Kochc
 
 1. Install the **Python** and **Jupyter** extensions.
 2. **File > Open Folder** and open `multi-agent-harness-workshop`.
-3. Open `notebooks/workshop_student.ipynb`.
+3. Open `notebooks/kochchi_desk_workshop.ipynb`.
 4. Click **Select Kernel** at the top right and choose **Kochchi Desk (.venv)**, or **Python Environments > .venv**.
 
 VS Code reads `.env` from the folder you opened, so the key is picked up automatically.
@@ -131,7 +131,7 @@ Run the cells from the top, as in Colab:
 
 1. The install cell runs quickly, because everything is already installed. You can skip it.
 2. The key cell should print `Gemini API key loaded: True`. If it asks you to paste the key instead, `.env` was not loaded: paste the key into the hidden prompt, or check step 4.
-3. Carry on with the workshop.
+3. Run the rest of the notebook from top to bottom.
 
 ## If something goes wrong
 
