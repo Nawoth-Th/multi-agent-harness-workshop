@@ -8,7 +8,7 @@ says which node runs next (Part 2 and 3).
 import json
 from typing import Literal
 
-from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import Runnable
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -19,18 +19,23 @@ from support_desk.state import AgentState, DeskState
 from support_desk.tools import cancel_booking, lookup_booking, search_trains
 
 MODEL_NAME = "gemini-3.8-flash"
+FALLBACK_MODELS = ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
 
 # The notebook defines `llm` at the top level and these nodes read it the same
 # way, so every notebook cell is copied from this file unchanged. Set it with
 # `agents.llm = make_llm()` (or a stub in tests) before running a graph.
-llm: BaseChatModel | None = None
+llm: Runnable | None = None
 
 
-def make_llm() -> BaseChatModel:
-    """Create the Gemini chat model every agent shares."""
-    # Low thinking keeps each call quick; two retries ride out a brief blip
-    # without leaving a student staring at a frozen cell.
-    return ChatGoogleGenerativeAI(model=MODEL_NAME, thinking_level="low", max_retries=2)
+def make_llm() -> Runnable:
+    """Create the Gemini chat model every agent shares, with fallback models."""
+    # Low thinking keeps each call quick. Each model gets 30 seconds and no retries:
+    # if it is busy (503), rate limited (429) or unreachable, the next model takes
+    # over straight away. bind_tools() and invoke() work the same on the whole chain.
+    settings = dict(thinking_level="low", max_retries=0, timeout=30)
+    return ChatGoogleGenerativeAI(model=MODEL_NAME, **settings).with_fallbacks(
+        [ChatGoogleGenerativeAI(model=name, **settings) for name in FALLBACK_MODELS]
+    )
 
 
 # ---------------------------------------------------------------- Part 1

@@ -1,7 +1,7 @@
 """Workshop scaffolding: friendly error messages.
 
 None of this is agent code. The notebooks paste this file into one collapsed
-cell, so a rate limit or a cell run out of order prints one clear line instead
+cell, so a rate limit, a busy model or a cell run out of order prints one clear line instead
 of a long traceback.
 """
 
@@ -12,6 +12,9 @@ from langchain_core.exceptions import ModelRateLimitError
 
 RATE_LIMIT_MESSAGE = (
     "Gemini rate limit reached (HTTP 429). Wait about 30 seconds, then re-run this cell."
+)
+BUSY_MESSAGE = (
+    "Every Gemini model in the fallback list is busy (HTTP 503). Wait a minute, then re-run this cell."
 )
 
 
@@ -24,10 +27,17 @@ def is_rate_limit(error: BaseException) -> bool:
     )
 
 
+def is_busy(error: BaseException) -> bool:
+    """True when Gemini is overloaded: the model is up but has no capacity right now."""
+    return getattr(error, "code", None) == 503 or "UNAVAILABLE" in str(error)
+
+
 def explain(error: BaseException) -> str | None:
     """One clear line for the errors people hit most, or None for a real bug."""
     if is_rate_limit(error):
         return RATE_LIMIT_MESSAGE
+    if is_busy(error):
+        return BUSY_MESSAGE
     if isinstance(error, NameError):
         return (f"'{error.name}' is not defined. Run every cell above in order "
                 "(Runtime > Run before), then re-run this one.")
