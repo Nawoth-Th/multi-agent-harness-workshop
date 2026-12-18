@@ -7,7 +7,6 @@ so the workshop keeps working offline.
 
 import os
 import uuid
-from urllib.parse import quote
 
 import httpx
 from langchain_core.tools import tool
@@ -21,8 +20,8 @@ KOCHCHI_API = os.environ.get("KOCHCHI_API", "https://kochchi-api-production.up.r
 SESSION = {"X-Session-Id": uuid.uuid4().hex}
 
 
-def call_api(method: str, path: str, fallback, **request) -> dict:
-    """Call the Kochchi Desk API; if it is unreachable, answer from the local backend."""
+def call_api(method: str, path: str, offline, **request) -> dict:
+    """Call the Kochchi Desk API. If it cannot be reached, return offline() instead."""
     if KOCHCHI_API:
         try:
             response = httpx.request(method, KOCHCHI_API + path, headers=SESSION, timeout=5, **request)
@@ -30,13 +29,13 @@ def call_api(method: str, path: str, fallback, **request) -> dict:
                 return response.json()
         except (httpx.HTTPError, ValueError):
             pass  # network trouble or a reply that is not JSON: use the local copy
-    return fallback()
+    return offline()
 
 
 def reset_bookings() -> None:
     """Put this notebook's bookings back to how they started, on the API and locally."""
     reset_local_bookings()
-    call_api("POST", "/reset", lambda: {"status": "reset"})
+    call_api("POST", "/reset", offline=lambda: {"status": "reset"})
 
 
 @tool
@@ -45,8 +44,8 @@ def lookup_booking(booking_id: str) -> dict:
 
     Returns the passenger, train, route, date, class, seat, fare and status.
     """
-    return call_api("GET", f"/bookings/{quote(booking_id.strip(), safe='')}",
-                    lambda: find_booking(BOOKINGS, booking_id))
+    return call_api("GET", f"/bookings/{booking_id.strip()}",
+                    offline=lambda: find_booking(BOOKINGS, booking_id))
 
 
 @tool
@@ -56,7 +55,7 @@ def search_trains(origin: str, destination: str, travel_class: str = "") -> dict
     travel_class is optional: one of observation, first, second or third.
     """
     return call_api("GET", "/trains",
-                    lambda: find_trains(origin, destination, travel_class),
+                    offline=lambda: find_trains(origin, destination, travel_class),
                     params={"origin": origin, "destination": destination, "travel_class": travel_class})
 
 
@@ -66,5 +65,5 @@ def cancel_booking(booking_id: str, reason: str) -> dict:
 
     This changes data, so the desk pauses for human approval before it runs.
     """
-    return call_api("POST", f"/bookings/{quote(booking_id.strip(), safe='')}/cancel",
-                    lambda: cancel(BOOKINGS, booking_id, reason), json={"reason": reason})
+    return call_api("POST", f"/bookings/{booking_id.strip()}/cancel",
+                    offline=lambda: cancel(BOOKINGS, booking_id, reason), json={"reason": reason})
