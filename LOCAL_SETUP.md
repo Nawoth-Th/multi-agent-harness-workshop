@@ -108,10 +108,10 @@ GOOGLE_API_KEY=your-key-here
 
 ### Option A: JupyterLab
 
-With the environment still active, start Jupyter with your key loaded:
+With the environment still active, start Jupyter:
 
 ```bash
-uv run --env-file .env jupyter lab notebooks/kochchi_desk_workshop.ipynb
+uv run jupyter lab notebooks/kochchi_desk_workshop.ipynb
 ```
 
 Your browser opens the notebook. At the top right, check the kernel says **Kochchi Desk (.venv)**. If it does not, click it and choose that kernel.
@@ -123,14 +123,14 @@ Your browser opens the notebook. At the top right, check the kernel says **Kochc
 3. Open `notebooks/kochchi_desk_workshop.ipynb`.
 4. Click **Select Kernel** at the top right and choose **Kochchi Desk (.venv)**, or **Python Environments > .venv**.
 
-VS Code reads `.env` from the folder you opened, so the key is picked up automatically.
+You do not need to load the key yourself: the notebook's key cell finds `.env` in the workshop folder and reads it.
 
 ## 6. Run it
 
 Run the cells from the top, as in Colab:
 
 1. The install cell runs quickly, because everything is already installed. You can skip it.
-2. The key cell should print `Gemini API key loaded: True`. If it asks you to paste the key instead, `.env` was not loaded: paste the key into the hidden prompt, or check step 4.
+2. The key cell reads `.env` and should print `Gemini API key loaded: True`. If it prints `False`, the key line in `.env` is empty or misspelled: check step 4.
 3. Run the rest of the notebook from top to bottom.
 
 ## If something goes wrong
@@ -141,7 +141,8 @@ Run the cells from the top, as in Colab:
 | `No module named pip` when the install cell runs | The environment was made without `--seed`. Delete the `.venv` folder and repeat step 3 |
 | `No module named langgraph` in the notebook | The wrong kernel is selected. Choose **Kochchi Desk (.venv)** |
 | Packages went into Conda, or `uv pip install` says `Using Python ... environment at: .../anaconda3` | Run `conda deactivate`, activate `.venv` (step 3), and install again |
-| The key cell asks for the key | `.env` was not loaded. Paste the key at the prompt, or start Jupyter with the `uv run --env-file .env` command |
+| The key cell fails with `No module named 'google.colab'` | No `.env` was found, so it tried Colab Secrets. Create `.env` in the workshop folder (step 4) |
+| The key cell prints `False` | `.env` was found but the key is missing. It must read `GOOGLE_API_KEY=your-key` with no spaces or quotes |
 | The graph prints as text, not a picture | The picture comes from a web service that some networks block. The text is the same graph. Carry on |
 | `Gemini rate limit reached (HTTP 429)` | Wait about 30 seconds and re-run the cell |
 
