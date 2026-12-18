@@ -19,9 +19,11 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.store.sqlite import SqliteStore
 
+# Everything memory lives in data/: the seeded copy (in git) and your working copy (git-ignored).
+SEED_DB = "kochchi_memory_seed.db"
 MEMORY_DB = "kochchi_memory.db"
 SEED_URL = ("https://raw.githubusercontent.com/machinelearningzuu/"
-            "multi-agent-harness-workshop/main/data/kochchi_memory.db")
+            "multi-agent-harness-workshop/main/data/" + SEED_DB)
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIMS = 768
 
@@ -79,21 +81,31 @@ CREATE VIEW IF NOT EXISTS episodic_memory AS
 """
 
 
-def get_memory_db(path: str = MEMORY_DB) -> str:
-    """Make sure the memory file exists: copy the repo's copy, or download it."""
-    if Path(path).exists():
-        return path
-    for local in (Path("data") / MEMORY_DB, Path("..") / "data" / MEMORY_DB):
-        if local.exists():  # running inside the repo
-            shutil.copy(local, path)
-            return path
-    try:  # running on Colab: fetch the seeded file from GitHub
+def data_dir() -> Path:
+    """The repo's data/ folder (from the repo root or notebooks/), or ./data on Colab."""
+    for candidate in (Path("data"), Path("..") / "data"):
+        if (candidate / SEED_DB).exists():
+            return candidate
+    Path("data").mkdir(exist_ok=True)
+    return Path("data")
+
+
+def get_memory_db() -> str:
+    """Your working memory file, data/kochchi_memory.db, started from the seeded copy."""
+    folder = data_dir()
+    working, seed = folder / MEMORY_DB, folder / SEED_DB
+    if working.exists():
+        return str(working)
+    if seed.exists():  # running inside the repo
+        shutil.copy(seed, working)
+        return str(working)
+    try:  # running on Colab: fetch the seeded copy from GitHub
         response = httpx.get(SEED_URL, timeout=20, follow_redirects=True)
         response.raise_for_status()
-        Path(path).write_bytes(response.content)
+        working.write_bytes(response.content)
     except httpx.HTTPError:
         pass  # open_memory() creates an empty file; seed_memory() fills it
-    return path
+    return str(working)
 
 
 def embeddings_index(embed=None) -> dict | None:
@@ -107,7 +119,7 @@ def embeddings_index(embed=None) -> dict | None:
     return {"dims": EMBEDDING_DIMS, "embed": embed, "fields": ["text"]}
 
 
-def open_memory(path: str = MEMORY_DB, embed=None) -> tuple[SqliteSaver, SqliteStore]:
+def open_memory(path: str, embed=None) -> tuple[SqliteSaver, SqliteStore]:
     """Open the memory file: a checkpointer for episodes, a store for facts and procedures."""
     saver = SqliteSaver(sqlite3.connect(path, check_same_thread=False))
     saver.setup()
@@ -123,14 +135,23 @@ def open_memory(path: str = MEMORY_DB, embed=None) -> tuple[SqliteSaver, SqliteS
     return saver, store
 
 
+# Threads the notebook writes to. Clearing them lets Part 3 run again from the start.
+DEMO_THREADS = [PAST_THREAD, "bike", "delay", "passenger-1", "passenger-2"]
+
+
+def reset_demo_threads(saver: SqliteSaver) -> None:
+    """Forget the notebook's demo conversations (facts and procedures stay)."""
+    for thread_id in DEMO_THREADS:
+        saver.delete_thread(thread_id)
+
+
 def seed_memory(store: SqliteStore, graph=None) -> None:
     """Write the facts, the procedures and the earlier conversation, unless already there."""
-    if store.search(("facts",), limit=1):  # the shipped file is already seeded
-        return
-    for key, text in FACTS.items():
-        store.put(("facts",), key, {"text": text})
-    for key, text in PROCEDURES.items():
-        store.put(("procedures",), key, {"text": text})
+    if not store.search(("facts",), limit=1):  # embeds 10 short texts, once
+        for key, text in FACTS.items():
+            store.put(("facts",), key, {"text": text})
+        for key, text in PROCEDURES.items():
+            store.put(("procedures",), key, {"text": text})
     if graph is not None:  # a desk built with this file's checkpointer
         past = {"configurable": {"thread_id": PAST_THREAD}}
         if not graph.get_state(past).values:

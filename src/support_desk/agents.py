@@ -121,6 +121,13 @@ HANDOFFS = {
     "transfer_to_bookings_agent": "bookings_agent",
     "transfer_to_timetable_agent": "timetable_agent",
 }
+# The model can ask for a tool it was never given. Send that request to the specialist
+# that owns the tool, which decides again with its own tools (and its own gates).
+TOOL_OWNERS = {
+    "lookup_booking": "bookings_agent",
+    "cancel_booking": "bookings_agent",
+    "search_trains": "timetable_agent",
+}
 BOOKING_TOOLS: list[BaseTool] = [lookup_booking, cancel_booking]
 TIMETABLE_TOOLS: list[BaseTool] = [search_trains]
 
@@ -146,7 +153,8 @@ def supervisor(state: DeskState) -> Command[Literal["bookings_agent", "timetable
     # The model expects a reply to every tool call, handoffs included.
     receipts = [ToolMessage("Transferred.", tool_call_id=c["id"], name=c["name"])
                 for c in response.tool_calls]
-    destination = HANDOFFS[response.tool_calls[0]["name"]]
+    requested = response.tool_calls[0]["name"]
+    destination = HANDOFFS.get(requested) or TOOL_OWNERS.get(requested, "bookings_agent")
     return Command(goto=destination,
                    update={"messages": [response, *receipts], "active_agent": destination})
 

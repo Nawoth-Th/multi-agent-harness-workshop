@@ -5,6 +5,5 @@ __pycache__/
 .ipynb_checkpoints/
 *.egg-info/
 .env
-# Your own memory file (the seeded copy is data/kochchi_memory.db)
-/kochchi_memory.db*
-/notebooks/kochchi_memory.db*
+# Your working memory file (the seeded copy, data/kochchi_memory_seed.db, is tracked)
+/data/kochchi_memory.db*
