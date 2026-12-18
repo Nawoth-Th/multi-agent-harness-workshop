@@ -150,11 +150,16 @@ def supervisor(state: DeskState) -> Command[Literal["bookings_agent", "timetable
     response = llm.bind_tools(HANDOFF_TOOLS).invoke(messages)
     if not response.tool_calls:
         return Command(goto=END, update={"messages": [response], "active_agent": "supervisor"})
-    # The model expects a reply to every tool call, handoffs included.
-    receipts = [ToolMessage("Transferred.", tool_call_id=c["id"], name=c["name"])
-                for c in response.tool_calls]
     requested = response.tool_calls[0]["name"]
     destination = HANDOFFS.get(requested) or TOOL_OWNERS.get(requested, "bookings_agent")
+    # The model expects a reply to every tool call, handoffs included. A tool the
+    # supervisor was never given did NOT run, and the reply must say so, or the
+    # specialist reads it as done and tells the passenger something false.
+    receipts = [ToolMessage("Transferred." if c["name"] in HANDOFFS else
+                            f"NOT RUN: the supervisor cannot use {c['name']}. "
+                            f"Handed to {destination}, which must call it itself.",
+                            tool_call_id=c["id"], name=c["name"])
+                for c in response.tool_calls]
     return Command(goto=destination,
                    update={"messages": [response, *receipts], "active_agent": destination})
 
