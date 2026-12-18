@@ -48,6 +48,19 @@ Solid lines are fixed edges. Dashed lines are choices a node makes at run time w
 | 2 | A supervisor handing off to two specialists, with shared state and streaming |
 | 3 | Memory with `InMemorySaver`, then a refund that waits for `interrupt()` |
 
+## The Kochchi Desk API
+
+The agents' tools call a small mock API on Railway: https://kochchi-api-production.up.railway.app. Its source is [api/kochchi_api.ts](api/kochchi_api.ts).
+
+| Endpoint | Tool |
+|---|---|
+| `GET /bookings/{id}` | `lookup_booking` |
+| `GET /trains?origin=&destination=&travel_class=` | `search_trains` |
+| `POST /bookings/{id}/cancel` with `{"reason": ...}` | `cancel_booking` |
+| `POST /reset` | `reset_bookings` |
+
+Each notebook sends its own `X-Session-Id`, so your cancellations never change anyone else's bookings. If the API cannot be reached, the tools answer from the same data held locally in `src/support_desk/backend.py`. To stay offline on purpose, set `KOCHCHI_API` to an empty string.
+
 The trains, fares and bookings are made up for the workshop. They are not a real timetable.
 
-Stack: LangGraph 1.2.25, langchain-google-genai 4.5.4, langchain-core 1.8.5 and Gemini 3.8 Flash (`gemini-3.8-flash`). No deployment, no LangSmith and no extra accounts.
+Stack: LangGraph 1.2.25, langchain-google-genai 4.5.4, langchain-core 1.8.5 and Gemini 3.8 Flash (`gemini-3.8-flash`), with three fallback models. No LangSmith and no extra accounts.

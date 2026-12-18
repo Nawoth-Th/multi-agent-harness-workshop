@@ -7,14 +7,15 @@ so the workshop keeps working offline.
 
 import os
 import uuid
+from urllib.parse import quote
 
 import httpx
 from langchain_core.tools import tool
 
-from support_desk.backend import BOOKINGS, cancel, find_booking, find_trains, reset_local_bookings
+from support_desk.backend import BOOKINGS, TRAINS, cancel, find_booking, find_trains, reset_local_bookings  # noqa: F401
 
 # Set KOCHCHI_API to an empty string to stay offline and use the local copy only.
-KOCHCHI_API = os.environ.get("KOCHCHI_API", "KOCHCHI_API_URL")
+KOCHCHI_API = os.environ.get("KOCHCHI_API", "https://kochchi-api-production.up.railway.app")
 # Each notebook gets its own copy of the bookings on the server, so one person's
 # cancellation never changes anyone else's data.
 SESSION = {"X-Session-Id": uuid.uuid4().hex}
@@ -27,8 +28,8 @@ def call_api(method: str, path: str, fallback, **request) -> dict:
             response = httpx.request(method, KOCHCHI_API + path, headers=SESSION, timeout=5, **request)
             if response.status_code < 500:  # 4xx replies carry an {"error": ...} the model can read
                 return response.json()
-        except httpx.HTTPError:
-            pass  # network trouble: fall through to the local copy
+        except (httpx.HTTPError, ValueError):
+            pass  # network trouble or a reply that is not JSON: use the local copy
     return fallback()
 
 
@@ -44,7 +45,7 @@ def lookup_booking(booking_id: str) -> dict:
 
     Returns the passenger, train, route, date, class, seat, fare and status.
     """
-    return call_api("GET", f"/bookings/{booking_id.strip()}",
+    return call_api("GET", f"/bookings/{quote(booking_id.strip(), safe='')}",
                     lambda: find_booking(BOOKINGS, booking_id))
 
 
@@ -65,5 +66,5 @@ def cancel_booking(booking_id: str, reason: str) -> dict:
 
     This changes data, so the desk pauses for human approval before it runs.
     """
-    return call_api("POST", f"/bookings/{booking_id.strip()}/cancel",
+    return call_api("POST", f"/bookings/{quote(booking_id.strip(), safe='')}/cancel",
                     lambda: cancel(BOOKINGS, booking_id, reason), json={"reason": reason})
