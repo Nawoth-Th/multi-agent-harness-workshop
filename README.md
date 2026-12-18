@@ -5,7 +5,6 @@ A model is not an agent, and several agents are not a system. In this 90-minute 
 | Notebook | Open in Colab |
 |---|---|
 | **Student notebook** (start here) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/machinelearningzuu/multi-agent-harness-workshop/blob/main/notebooks/workshop_student.ipynb) |
-| Solution notebook | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/machinelearningzuu/multi-agent-harness-workshop/blob/main/notebooks/workshop_solution.ipynb) |
 
 ## Student setup in 5 steps
 
