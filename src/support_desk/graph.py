@@ -18,6 +18,7 @@ from support_desk.agents import (
     timetable_tools,
     tool_node,
 )
+from support_desk.observability import show_trace, traced
 from support_desk.state import AgentState, DeskState
 
 
@@ -86,6 +87,7 @@ def describe(update: dict | tuple | None) -> str:
 
 def watch(graph: CompiledStateGraph, inputs: dict, config: dict | None = None) -> dict:
     """Run the graph, print each node as it finishes, and return the final state."""
+    config, trace_id = traced(config)  # also send it to Langfuse, if keys are set
     final: dict = {}
     for mode, chunk in graph.stream(inputs, config, stream_mode=["updates", "values"]):
         if mode == "values":
@@ -93,6 +95,7 @@ def watch(graph: CompiledStateGraph, inputs: dict, config: dict | None = None) -
             continue
         for node, update in chunk.items():
             print(f"{node:>16} | {describe(update)}")
+    show_trace(trace_id)
     return final
 
 

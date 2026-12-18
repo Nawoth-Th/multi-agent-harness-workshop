@@ -46,7 +46,12 @@ Solid lines are fixed edges. Dashed lines are choices a node makes at run time w
 | Setup | Colab, your key, and one bare model call |
 | 1 | One agent, one tool, and a hand-wired loop |
 | 2 | A supervisor handing off to two specialists, with shared state and streaming |
-| 3 | Memory with `InMemorySaver`, then a refund that waits for `interrupt()` |
+| 3 | Memory in one SQLite file (episodic, semantic, procedural, with vector search), then a refund that waits for `interrupt()` |
+
+## Memory and traces
+
+- **Memory:** Part 3 keeps long-term memory in `kochchi_memory.db`, copied from `data/`. `SqliteSaver` stores every conversation thread (episodic). `SqliteStore` stores railway facts (semantic) and desk procedures (procedural) with Gemini embeddings, searched with the sqlite-vec extension. Open the file in any SQLite viewer: the views `long_term_memory` and `episodic_memory` show it as plain rows.
+- **Langfuse (optional):** add `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` to `.env` or Colab Secrets. Agent prompts then load from Langfuse prompt management, and every `watch()` run is a trace showing each model call's prompt version, tokens, cost and latency. Without the keys, nothing is sent anywhere.
 
 ## The Kochchi Desk API
 

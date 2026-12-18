@@ -102,6 +102,8 @@ Open `.env` in any text editor and paste your key after the `=`, with no spaces 
 GOOGLE_API_KEY=your-key-here
 ```
 
+Langfuse is optional. To send traces to your own Langfuse project, also fill in `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`. Leave them empty to skip it.
+
 `.env` is ignored by git, so it will not be committed. Never paste the key into a notebook cell, and never share your `.env` file.
 
 ## 5. Open the notebook

@@ -10,11 +10,13 @@ from typing import Literal
 
 from langchain_core.runnables import Runnable
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langgraph.store.base import BaseStore
 from langchain_core.tools import BaseTool, tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END
 from langgraph.types import Command, interrupt
 
+from support_desk.observability import load_prompt
 from support_desk.state import AgentState, DeskState
 from support_desk.tools import cancel_booking, lookup_booking, search_trains
 
@@ -25,6 +27,8 @@ FALLBACK_MODELS = ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lit
 # way, so every notebook cell is copied from this file unchanged. Set it with
 # `agents.llm = make_llm()` (or a stub in tests) before running a graph.
 llm: Runnable | None = None
+# Long-term memory (Part 3). None until the notebook opens the SQLite memory file.
+store: BaseStore | None = None
 
 
 def make_llm() -> Runnable:
@@ -40,11 +44,11 @@ def make_llm() -> Runnable:
 
 # ---------------------------------------------------------------- Part 1
 
-AGENT_PROMPT = (
+AGENT_PROMPT = load_prompt("kochchi-agent", fallback=(
     "You are Kochchi Desk, the helpdesk of a Sri Lankan train booking service. "
     "Use your tools to look up bookings and never invent booking details. "
     "Answer in two short sentences or fewer."
-)
+))
 AGENT_TOOLS: list[BaseTool] = [lookup_booking]
 
 
@@ -79,25 +83,25 @@ def should_continue(state: AgentState) -> Literal["tools", "__end__"]:
 
 # ---------------------------------------------------------------- Part 2
 
-SUPERVISOR_PROMPT = (
+SUPERVISOR_PROMPT = load_prompt("kochchi-supervisor", fallback=(
     "You are the front desk of Kochchi Desk, a Sri Lankan train booking helpdesk. "
     "Questions about a booking (status, seat, cancellation, refund): call "
     "transfer_to_bookings_agent. Questions about trains (times, routes, classes, fares): "
     "call transfer_to_timetable_agent. Answer anything else yourself in one or two "
     "sentences. Desk facts: luggage limit 30 kg per passenger; the desk is open "
     "6 AM to 10 PM every day; refunds reach the passenger's card in 5 working days."
-)
-BOOKINGS_PROMPT = (
+))
+BOOKINGS_PROMPT = load_prompt("kochchi-bookings", fallback=(
     "You are the bookings agent at Kochchi Desk. Use lookup_booking to answer questions "
     "about a booking. When the passenger asks to cancel, call cancel_booking straight "
     "away: a human reviews every cancellation before it runs, so do not ask for "
     "confirmation. Never invent booking details. Answer in two short sentences or fewer."
-)
-TIMETABLE_PROMPT = (
+))
+TIMETABLE_PROMPT = load_prompt("kochchi-timetable", fallback=(
     "You are the timetable agent at Kochchi Desk. Use search_trains for questions about "
     "trains, departure times, classes and fares in LKR. Never invent trains. "
     "Answer in three short lines or fewer."
-)
+))
 
 
 @tool
@@ -121,9 +125,21 @@ BOOKING_TOOLS: list[BaseTool] = [lookup_booking, cancel_booking]
 TIMETABLE_TOOLS: list[BaseTool] = [search_trains]
 
 
+def recall(namespace: str, state: DeskState, limit: int = 2) -> str:
+    """Long-term memory: the items in a namespace closest in meaning to the latest question."""
+    if store is None:
+        return ""
+    question = next((m.text for m in reversed(state["messages"]) if m.type == "human"), "")
+    try:
+        items = store.search((namespace,), query=question, limit=limit)
+    except Exception:  # noqa: BLE001  memory is a bonus: never stop the desk for it
+        return ""
+    return f"\n\nFrom memory ({namespace}):\n" + "\n".join(f"- {i.value['text']}" for i in items)
+
+
 def supervisor(state: DeskState) -> Command[Literal["bookings_agent", "timetable_agent", "__end__"]]:
     """Read the request, then hand off to a specialist or answer directly."""
-    messages = [SystemMessage(SUPERVISOR_PROMPT), *state["messages"]]
+    messages = [SystemMessage(SUPERVISOR_PROMPT + recall("facts", state)), *state["messages"]]
     response = llm.bind_tools(HANDOFF_TOOLS).invoke(messages)
     if not response.tool_calls:
         return Command(goto=END, update={"messages": [response], "active_agent": "supervisor"})
@@ -137,7 +153,8 @@ def supervisor(state: DeskState) -> Command[Literal["bookings_agent", "timetable
 
 def bookings_agent(state: DeskState) -> Command[Literal["bookings_tools", "human_approval", "__end__"]]:
     """Answer booking questions; send any cancellation to a human first."""
-    messages = [SystemMessage(BOOKINGS_PROMPT), *state["messages"]]
+    messages = [SystemMessage(BOOKINGS_PROMPT + recall("procedures", state, limit=1)),
+                *state["messages"]]
     response = llm.bind_tools(BOOKING_TOOLS).invoke(messages)
     if any(call["name"] == "cancel_booking" for call in response.tool_calls):
         return Command(goto="human_approval", update={"messages": [response]})
