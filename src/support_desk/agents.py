@@ -8,7 +8,7 @@ says which node runs next (Part 2 and 3).
 import json
 from typing import Literal
 
-from langchain_core.runnables import Runnable
+from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.store.base import BaseStore
 from langchain_core.tools import BaseTool, tool
@@ -37,8 +37,9 @@ def make_llm() -> Runnable:
     # if it is busy (503), rate limited (429) or unreachable, the next model takes
     # over straight away. bind_tools() and invoke() work the same on the whole chain.
     settings = dict(thinking_level="low", max_retries=0, timeout=30)
-    return ChatGoogleGenerativeAI(model=MODEL_NAME, **settings).with_fallbacks(
-        [ChatGoogleGenerativeAI(model=name, **settings) for name in FALLBACK_MODELS]
+    # name= is what traces show for each call: the model, not the class name.
+    return ChatGoogleGenerativeAI(model=MODEL_NAME, name=MODEL_NAME, **settings).with_fallbacks(
+        [ChatGoogleGenerativeAI(model=name, name=name, **settings) for name in FALLBACK_MODELS]
     )
 
 
@@ -55,7 +56,7 @@ AGENT_TOOLS: list[BaseTool] = [lookup_booking]
 def agent_node(state: AgentState) -> dict:
     """One model call: the model either answers or asks for a tool."""
     messages = [SystemMessage(AGENT_PROMPT), *state["messages"]]
-    response = llm.bind_tools(AGENT_TOOLS).invoke(messages)
+    response = llm.bind_tools(AGENT_TOOLS).invoke(messages, config={"run_name": "agent: decide"})
     return {"messages": [response]}
 
 
@@ -140,17 +141,21 @@ def recall(namespace: str, state: DeskState, limit: int = 2) -> str:
     if store is None:
         return ""
     question = next((m.text for m in reversed(state["messages"]) if m.type == "human"), "")
-    try:
-        items = store.search((namespace,), query=question, limit=limit)
+
+    def search(query: str) -> list[str]:
+        return [item.value["text"] for item in store.search((namespace,), query=query, limit=limit)]
+
+    try:  # RunnableLambda only gives the search its own step in the trace
+        texts = RunnableLambda(search).invoke(question, config={"run_name": f"memory: recall {namespace}"})
     except Exception:  # noqa: BLE001  memory is a bonus: never stop the desk for it
         return ""
-    return f"\n\nFrom memory ({namespace}):\n" + "\n".join(f"- {i.value['text']}" for i in items)
+    return f"\n\nFrom memory ({namespace}):\n" + "\n".join(f"- {text}" for text in texts)
 
 
 def supervisor(state: DeskState) -> Command[Literal["bookings_agent", "timetable_agent", "__end__"]]:
     """Read the request, then hand off to a specialist or answer directly."""
     messages = [SystemMessage(SUPERVISOR_PROMPT + recall("facts", state)), *state["messages"]]
-    response = llm.bind_tools(HANDOFF_TOOLS).invoke(messages)
+    response = llm.bind_tools(HANDOFF_TOOLS).invoke(messages, config={"run_name": "supervisor: decide"})
     if not response.tool_calls:
         return Command(goto=END, update={"messages": [response], "active_agent": "supervisor"})
     requested = response.tool_calls[0]["name"]
@@ -171,7 +176,7 @@ def bookings_agent(state: DeskState) -> Command[Literal["bookings_tools", "human
     """Answer booking questions; send any cancellation to a human first."""
     messages = [SystemMessage(BOOKINGS_PROMPT + recall("procedures", state, limit=1)),
                 *state["messages"]]
-    response = llm.bind_tools(BOOKING_TOOLS).invoke(messages)
+    response = llm.bind_tools(BOOKING_TOOLS).invoke(messages, config={"run_name": "bookings_agent: decide"})
     if any(call["name"] == "cancel_booking" for call in response.tool_calls):
         return Command(goto="human_approval", update={"messages": [response]})
     if not response.tool_calls:
@@ -187,7 +192,7 @@ def bookings_tools(state: DeskState) -> dict:
 def timetable_agent(state: DeskState) -> Command[Literal["timetable_tools", "__end__"]]:
     """Answer timetable and fare questions with search_trains."""
     messages = [SystemMessage(TIMETABLE_PROMPT), *state["messages"]]
-    response = llm.bind_tools(TIMETABLE_TOOLS).invoke(messages)
+    response = llm.bind_tools(TIMETABLE_TOOLS).invoke(messages, config={"run_name": "timetable_agent: decide"})
     goto = "timetable_tools" if response.tool_calls else END
     return Command(goto=goto, update={"messages": [response]})
 
@@ -203,7 +208,8 @@ def human_approval(state: DeskState) -> Command[Literal["bookings_tools", "booki
     """Pause the graph and let a human approve or reject a cancellation."""
     request = state["messages"][-1]
     # Everything above interrupt() runs again on resume, so keep it read-only.
-    bookings = [lookup_booking.invoke({"booking_id": c["args"].get("booking_id", "")})
+    bookings = [lookup_booking.invoke({"booking_id": c["args"].get("booking_id", "")},
+                                      config={"run_name": "human_approval: fetch booking for reviewer"})
                 for c in request.tool_calls if c["name"] == "cancel_booking"]
     decision = interrupt({"question": "Approve this cancellation and refund?", "bookings": bookings})
     if decision == "approve":

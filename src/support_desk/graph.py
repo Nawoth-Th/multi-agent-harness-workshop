@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 
 from support_desk.agents import (
     agent_node,
@@ -30,7 +31,7 @@ def build_single_agent(checkpointer: BaseCheckpointSaver | None = None) -> Compi
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", should_continue)
     builder.add_edge("tools", "agent")
-    return builder.compile(checkpointer=checkpointer)
+    return builder.compile(checkpointer=checkpointer, name="kochchi-agent")
 
 
 def build_support_desk(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
@@ -46,7 +47,7 @@ def build_support_desk(checkpointer: BaseCheckpointSaver | None = None) -> Compi
     builder.add_edge(START, "supervisor")
     builder.add_edge("bookings_tools", "bookings_agent")
     builder.add_edge("timetable_tools", "timetable_agent")
-    return builder.compile(checkpointer=checkpointer)
+    return builder.compile(checkpointer=checkpointer, name="kochchi-desk")
 
 
 def show_graph(graph: CompiledStateGraph) -> None:
@@ -87,6 +88,9 @@ def describe(update: dict | tuple | None) -> str:
 
 def watch(graph: CompiledStateGraph, inputs: dict, config: dict | None = None) -> dict:
     """Run the graph, print each node as it finishes, and return the final state."""
+    # Name the run after what started it, so each trace says what happened.
+    started_by = f"human {inputs.resume}" if isinstance(inputs, Command) else "passenger message"
+    config = {**(config or {}), "run_name": f"{graph.name}: {started_by}"}
     config, trace_id = traced(config)  # also send it to Langfuse, if keys are set
     final: dict = {}
     for mode, chunk in graph.stream(inputs, config, stream_mode=["updates", "values"]):
