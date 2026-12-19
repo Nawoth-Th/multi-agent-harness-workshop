@@ -1,8 +1,8 @@
 """The tools the agents can call. Each one is a call to the Kochchi Desk API.
 
 The API runs on Railway and serves the mock railway backend (backend.py) over
-HTTP. If it cannot be reached, each tool answers from the same backend locally,
-so the workshop keeps working offline.
+HTTP. If it is down, overloaded (429, 5xx) or too slow, the tools switch to the
+same backend locally and stay there, so the workshop keeps working.
 """
 
 import os
@@ -20,20 +20,35 @@ KOCHCHI_API = os.environ.get("KOCHCHI_API", "https://kochchi-api-production.up.r
 SESSION = {"X-Session-Id": uuid.uuid4().hex}
 
 
+# True until the API fails once. Then every tool uses the local copy, so a busy API
+# costs one slow call, not one per tool, and the bookings never mix the two sources.
+api_online = True
+
+
 def call_api(method: str, path: str, offline, **request) -> dict:
-    """Call the Kochchi Desk API. If it cannot be reached, return offline() instead."""
-    if KOCHCHI_API:
+    """Call the Kochchi Desk API. If it is down, busy or slow, return offline() instead."""
+    global api_online
+    if KOCHCHI_API and api_online:
         try:
             response = httpx.request(method, KOCHCHI_API + path, headers=SESSION, timeout=5, **request)
-            if response.status_code < 500:  # 4xx replies carry an {"error": ...} the model can read
-                return response.json()
-        except (httpx.HTTPError, ValueError):
-            pass  # network trouble or a reply that is not JSON: use the local copy
+            body = response.json()
+            # A success, or the API's own answer about the request ("No booking found",
+            # "already cancelled"), which the model should read. Anything else, such as
+            # 429 Too Many Requests or 503, means the API is not serving us right now.
+            if response.status_code < 300 or (response.status_code < 500 and "error" in body):
+                return body
+            problem = f"HTTP {response.status_code}"
+        except (httpx.HTTPError, ValueError) as error:  # unreachable, too slow, or not JSON
+            problem = type(error).__name__
+        api_online = False
+        print(f"Kochchi API unavailable ({problem}), so the tools use the local copy from now on.")
     return offline()
 
 
 def reset_bookings() -> None:
     """Put this notebook's bookings back to how they started, on the API and locally."""
+    global api_online
+    api_online = True  # give the API another chance
     reset_local_bookings()
     call_api("POST", "/reset", offline=lambda: {"status": "reset"})
 
