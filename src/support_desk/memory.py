@@ -31,8 +31,8 @@ EMBEDDING_DIMS = 768
 FACTS = {
     "bicycles": "Bicycles travel in the guard's van for LKR 200 per journey. "
                 "Bring the bicycle to the station 30 minutes before departure.",
-    "pets": "Small pets in a closed carrier may travel in second and third class. "
-            "No pets in the observation car.",
+    "pets": "Pets: cats, dogs and other small pets may travel in a closed carrier in "
+            "second and third class. No pets in the observation car.",
     "students": "Students with a valid university ID get 25% off third-class fares.",
     "observation": "Observation car seats on the Kandy to Ella line sell out fast. "
                    "Booking opens 30 days before travel.",
